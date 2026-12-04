@@ -2,6 +2,14 @@
 
 All notable changes to BlastDiff are documented in this file.
 
+## [0.1.2] - 2026-12-04
+
+### Added
+
+- Clickable filter pills (`Untouched Callers`, `In This Diff`, `Tests`, `Calls / Deps`) in the Symbol Impact Drawer to isolate a single finding category.
+- Per-file Ignore / Mark Reviewed controls in both the left Story Order sidebar and center Diff View header, with a collapsible `IGNORED` section, `Undo` toast, `Restore` / `Restore all`, and `localStorage` persistence per repository.
+- Per-hunk `Hide` / `Expand` collapse controls on every diff block in the center Diff View (with per-file `Expand N` shortcut and `localStorage` persistence).
+
 ## [0.1.1] - 2026-12-04
 
 ### Fixed

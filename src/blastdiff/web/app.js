@@ -36,6 +36,11 @@
     symbolDrawer: null,
     selectedBaseRef: null,
     repoRefs: null,
+    hiddenFiles: new Set(),
+    hiddenStorageKey: null,
+    showHiddenSection: false,
+    collapsedHunks: new Set(),
+    collapsedHunksKey: null,
   };
 
   const dom = {
@@ -530,7 +535,135 @@
     }, 3600);
   }
 
-  function getOrderedFiles() {
+  function loadHiddenFilesForRepo(repoName) {
+    const key = `blastdiff:hidden:${repoName || "default"}`;
+    const hunkKey = `blastdiff:collapsed-hunks:${repoName || "default"}`;
+    if (state.hiddenStorageKey !== key) {
+      state.hiddenStorageKey = key;
+      state.hiddenFiles = new Set();
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              if (typeof item === "string") state.hiddenFiles.add(item);
+            }
+          }
+        }
+      } catch (_err) {
+        // Ignore storage access errors in restricted browsers.
+      }
+    }
+    if (state.collapsedHunksKey !== hunkKey) {
+      state.collapsedHunksKey = hunkKey;
+      state.collapsedHunks = new Set();
+      try {
+        const rawHunks = window.localStorage.getItem(hunkKey);
+        if (rawHunks) {
+          const parsed = JSON.parse(rawHunks);
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              if (typeof item === "string") state.collapsedHunks.add(item);
+            }
+          }
+        }
+      } catch (_err) {
+        // Ignore storage access errors in restricted browsers.
+      }
+    }
+  }
+
+  function saveCollapsedHunks() {
+    if (!state.collapsedHunksKey) return;
+    try {
+      window.localStorage.setItem(
+        state.collapsedHunksKey,
+        JSON.stringify(Array.from(state.collapsedHunks))
+      );
+    } catch (_err) {
+      // Ignore storage quota errors.
+    }
+  }
+
+  function makeHunkKey(filePath, hunk) {
+    const fp = hunk.fingerprint || `${hunk.old_start}:${hunk.new_start}`;
+    return `${filePath}::${fp}`;
+  }
+
+  function toggleHunkCollapsed(hunkKey) {
+    if (!hunkKey) return;
+    if (state.collapsedHunks.has(hunkKey)) {
+      state.collapsedHunks.delete(hunkKey);
+    } else {
+      state.collapsedHunks.add(hunkKey);
+    }
+    saveCollapsedHunks();
+    renderDiffPane();
+  }
+
+  function expandAllHunksForFile(filePath) {
+    if (!filePath) return;
+    const prefix = `${filePath}::`;
+    for (const key of Array.from(state.collapsedHunks)) {
+      if (key.startsWith(prefix)) {
+        state.collapsedHunks.delete(key);
+      }
+    }
+    saveCollapsedHunks();
+    renderDiffPane();
+  }
+
+  function saveHiddenFiles() {
+    if (!state.hiddenStorageKey) return;
+    try {
+      window.localStorage.setItem(
+        state.hiddenStorageKey,
+        JSON.stringify(Array.from(state.hiddenFiles))
+      );
+    } catch (_err) {
+      // Ignore storage quota errors.
+    }
+  }
+
+  function hideFile(filePath) {
+    if (!filePath || state.hiddenFiles.has(filePath)) return;
+    const beforeVisible = getOrderedFiles(false);
+    const idx = beforeVisible.findIndex((f) => f.path === filePath);
+    state.hiddenFiles.add(filePath);
+    saveHiddenFiles();
+    if (state.selectedFilePath === filePath) {
+      const afterVisible = getOrderedFiles(false);
+      if (afterVisible.length > 0) {
+        const nextIdx = Math.min(Math.max(idx, 0), afterVisible.length - 1);
+        state.selectedFilePath = afterVisible[nextIdx].path;
+      } else {
+        state.selectedFilePath = null;
+      }
+      state.activeComposer = null;
+    }
+    renderAll();
+    showToast(`Ignored ${filePath}`, "success", "Undo", () => unhideFile(filePath));
+  }
+
+  function unhideFile(filePath) {
+    if (!filePath || !state.hiddenFiles.has(filePath)) return;
+    state.hiddenFiles.delete(filePath);
+    saveHiddenFiles();
+    state.selectedFilePath = filePath;
+    renderAll();
+  }
+
+  function restoreAllHiddenFiles() {
+    if (state.hiddenFiles.size === 0) return;
+    state.hiddenFiles.clear();
+    state.showHiddenSection = false;
+    saveHiddenFiles();
+    renderAll();
+    showToast("Restored all ignored files", "success");
+  }
+
+  function getOrderedFiles(includeHidden) {
     if (!state.analysis || !Array.isArray(state.analysis.files)) return [];
 
     let files = state.analysis.files.slice();
@@ -541,6 +674,10 @@
         ...(state.deltaData.added_files || []),
       ]);
       files = files.filter((f) => changedSet.has(f.path));
+    }
+
+    if (!includeHidden && state.hiddenFiles.size > 0) {
+      files = files.filter((f) => !state.hiddenFiles.has(f.path));
     }
 
     const query = state.fileFilter.trim().toLowerCase();
@@ -561,14 +698,16 @@
   }
 
   function getSelectedFile() {
-    const files = getOrderedFiles();
-    if (files.length === 0) return null;
+    const visibleFiles = getOrderedFiles(false);
     if (state.selectedFilePath) {
-      const found = files.find((f) => f.path === state.selectedFilePath);
-      if (found) return found;
+      const foundVisible = visibleFiles.find((f) => f.path === state.selectedFilePath);
+      if (foundVisible) return foundVisible;
+      const foundHidden = getOrderedFiles(true).find((f) => f.path === state.selectedFilePath);
+      if (foundHidden && state.hiddenFiles.has(foundHidden.path)) return foundHidden;
     }
-    state.selectedFilePath = files[0].path;
-    return files[0];
+    if (visibleFiles.length === 0) return null;
+    state.selectedFilePath = visibleFiles[0].path;
+    return visibleFiles[0];
   }
 
   function getThreadsForFile(filePath) {
@@ -630,9 +769,9 @@
     syncBaseRefSelect(a.base_ref);
     dom.sidebarRoundPill.textContent = `Round ${a.current_round}`;
 
-    const visibleFiles = getOrderedFiles();
+    const visibleFiles = getOrderedFiles(false);
     dom.kpiFiles.textContent =
-      state.deltaEnabled && state.deltaData
+      visibleFiles.length !== a.files.length
         ? `${visibleFiles.length}/${a.files.length}`
         : String(a.files.length);
 
@@ -675,7 +814,8 @@
     const a = state.analysis;
     if (!a) return;
 
-    const files = getOrderedFiles();
+    const files = getOrderedFiles(false);
+    const hiddenFiles = getOrderedFiles(true).filter((f) => state.hiddenFiles.has(f.path));
     const activeFile = getSelectedFile();
 
     if (state.deltaEnabled && state.deltaData) {
@@ -696,7 +836,7 @@
       dom.deltaBanner.innerHTML = "";
     }
 
-    if (files.length === 0) {
+    if (files.length === 0 && hiddenFiles.length === 0) {
       dom.storyList.innerHTML = `<div class="inspector-empty" style="padding: 16px 12px;">No matching files.</div>`;
       return;
     }
@@ -712,6 +852,11 @@
     }
 
     const htmlParts = [];
+    if (files.length === 0 && hiddenFiles.length > 0) {
+      htmlParts.push(
+        `<div class="inspector-empty" style="padding: 14px 10px;">All files ignored / reviewed.</div>`
+      );
+    }
     for (const bucket of STORY_BUCKETS) {
       const bucketFiles = files.filter((f) => f.story_bucket === bucket.key);
       if (bucketFiles.length === 0) continue;
@@ -747,10 +892,41 @@
               `<span class="file-badges">` +
                 (hzCount > 0 ? `<span class="mini-badge mini-badge-hazard" title="${hzCount} hazard(s)">! ${hzCount}</span>` : "") +
                 (threadCount > 0 ? `<span class="mini-badge mini-badge-thread" title="${threadCount} open thread(s)">#${threadCount}</span>` : "") +
+                `<button type="button" class="file-hide-btn" data-hide-file="${escapeHtml(file.path)}" title="Ignore / mark reviewed" aria-label="Ignore ${escapeHtml(file.path)}">&times;</button>` +
               `</span>` +
             `</div>` +
           `</div>`
         );
+      }
+      htmlParts.push(`</div>`);
+    }
+
+    if (hiddenFiles.length > 0) {
+      htmlParts.push(`<div class="hidden-files-section">`);
+      htmlParts.push(
+        `<div class="hidden-files-header">` +
+          `<button type="button" class="hidden-files-toggle" data-toggle-hidden-section="1" aria-expanded="${state.showHiddenSection ? "true" : "false"}">` +
+            `<span>${state.showHiddenSection ? "&#9662;" : "&#9656;"} IGNORED (${hiddenFiles.length})</span>` +
+          `</button>` +
+          `<button type="button" class="hidden-restore-all-btn" data-restore-all-hidden="1">Restore all</button>` +
+        `</div>`
+      );
+      if (state.showHiddenSection) {
+        for (const file of hiddenFiles) {
+          const { dir, base } = splitPath(file.path);
+          const isActive = activeFile && activeFile.path === file.path;
+          htmlParts.push(
+            `<div class="file-item file-item-hidden ${isActive ? "active" : ""}" data-file-path="${escapeHtml(file.path)}" tabindex="0" role="button">` +
+              `<div class="file-item-top">` +
+                `<span class="file-name-wrap">` +
+                  `<span class="file-basename" title="${escapeHtml(file.path)}">${escapeHtml(base)}</span>` +
+                  (dir ? `<span class="file-dirname">${escapeHtml(dir)}</span>` : "") +
+                `</span>` +
+                `<button type="button" class="file-restore-btn" data-unhide-file="${escapeHtml(file.path)}" title="Restore file to Story Order">Restore</button>` +
+              `</div>` +
+            `</div>`
+          );
+        }
       }
       htmlParts.push(`</div>`);
     }
@@ -1000,9 +1176,12 @@
     const file = getSelectedFile();
     if (!file) {
       const isClean = a.files.length === 0;
+      const allHidden = !isClean && state.hiddenFiles.size > 0 && getOrderedFiles(true).length > 0;
       const msg = isClean
         ? "Working tree is clean against this base ref. Make edits or compare against a previous commit or branch."
-        : "No files match the current filter or Round Delta selection.";
+        : allHidden
+          ? "All files in this view have been ignored / marked reviewed."
+          : "No files match the current filter or Round Delta selection.";
       const hasCommits =
         isClean &&
         state.repoRefs &&
@@ -1015,9 +1194,13 @@
               ? `<button type="button" class="btn btn-subtle btn-sm" data-quick-base="HEAD~3">Review Last 3 Commits (HEAD~3)</button>`
               : "") +
           `</div>`
-        : "";
+        : allHidden
+          ? `<div class="empty-actions">` +
+              `<button type="button" class="btn btn-primary btn-sm" data-restore-all-hidden="1">Restore All Ignored Files</button>` +
+            `</div>`
+          : "";
       dom.diffContent.innerHTML =
-        `<div class="empty-state"><h3>No Diff Selected</h3><p>${escapeHtml(msg)}</p>${quickButtons}</div>`;
+        `<div class="empty-state"><h3>${allHidden ? "All Files Reviewed" : "No Diff Selected"}</h3><p>${escapeHtml(msg)}</p>${quickButtons}</div>`;
       return;
     }
 
@@ -1029,6 +1212,10 @@
         : pInfo.label;
 
     const parts = [];
+
+    const collapsedInFile = (file.hunks || []).filter((h) =>
+      state.collapsedHunks.has(makeHunkKey(file.path, h))
+    ).length;
 
     // File Header Card
     parts.push(
@@ -1043,6 +1230,12 @@
           `<div class="file-title-group">` +
             `<span class="pill pill-mono"><span class="diff-stat-add">+${file.additions}</span><span class="diff-stat-del">-${file.deletions}</span></span>` +
             `<span class="risk-badge ${riskClass(file.risk_score)}">Risk ${file.risk_score}</span>` +
+            (collapsedInFile > 0
+              ? `<button type="button" class="btn btn-sm btn-subtle" data-expand-file-hunks="${escapeHtml(file.path)}" title="Expand all collapsed diff blocks in this file">Expand ${collapsedInFile}</button>`
+              : "") +
+            (state.hiddenFiles.has(file.path)
+              ? `<button type="button" class="btn btn-sm btn-subtle" data-unhide-file="${escapeHtml(file.path)}" title="Restore file to Story Order">Restore</button>`
+              : `<button type="button" class="btn btn-sm btn-subtle" data-hide-file="${escapeHtml(file.path)}" title="Ignore / mark reviewed (hide from Story Order)">Ignore</button>`) +
           `</div>` +
         `</div>` +
         (file.reaching_tests && file.reaching_tests.length > 0
@@ -1094,6 +1287,8 @@
     // Render Hunks
     const hunkParts = [];
     for (const hunk of file.hunks || []) {
+      const hunkKey = makeHunkKey(file.path, hunk);
+      const isCollapsed = state.collapsedHunks.has(hunkKey);
       const hpInfo = proofInfo(hunk.proof_status);
       const hunkCovTotal = hunk.covered_lines + hunk.uncovered_lines;
       const hunkProofText =
@@ -1101,19 +1296,24 @@
           ? `${hunk.covered_lines}/${hunkCovTotal} covered`
           : hpInfo.label;
 
-      const tableHtml =
-        state.diffMode === "split"
+      const tableHtml = isCollapsed
+        ? ""
+        : state.diffMode === "split"
           ? renderHunkSplit(file, hunk, threadsByLine, renderedThreadLines)
           : renderHunkUnified(file, hunk, threadsByLine, renderedThreadLines);
 
       hunkParts.push(
-        `<div class="hunk-card">` +
+        `<div class="hunk-card ${isCollapsed ? "is-collapsed" : ""}">` +
           `<div class="hunk-header">` +
             `<div class="hunk-header-left">` +
               `<span class="hunk-range">@@ -${hunk.old_start},${hunk.old_count} +${hunk.new_start},${hunk.new_count} @@</span>` +
               (hunk.symbol_name ? `<span class="hunk-symbol">${escapeHtml(hunk.symbol_name)}</span>` : "") +
+              (isCollapsed ? `<span class="hunk-collapsed-note">Collapsed</span>` : "") +
             `</div>` +
-            `<span class="pill ${hpInfo.pill}">${escapeHtml(hunkProofText)}</span>` +
+            `<div class="hunk-header-right">` +
+              `<span class="pill ${hpInfo.pill}">${escapeHtml(hunkProofText)}</span>` +
+              `<button type="button" class="hunk-collapse-btn" data-toggle-hunk="${escapeHtml(hunkKey)}" aria-expanded="${isCollapsed ? "false" : "true"}" title="${isCollapsed ? "Expand diff block" : "Collapse / ignore diff block"}">${isCollapsed ? "&#9656; Expand" : "&#9662; Hide"}</button>` +
+            `</div>` +
           `</div>` +
           tableHtml +
         `</div>`
@@ -1373,6 +1573,7 @@
       );
       const data = await apiFetch(`/api/analysis?${params.toString()}`);
       state.analysis = data;
+      loadHiddenFilesForRepo(data.repo_name);
 
       if (state.deltaEnabled && state.deltaRound) {
         const hasRound = (data.rounds || []).some((r) => r.round_number === state.deltaRound);
@@ -1818,17 +2019,29 @@
       report.inferred_kind === "variable" || report.inferred_kind === "attribute";
     const usedByPrefix = isVarOrAttr ? "Read / Used By" : "Called By";
 
+    const activeFilter = (state.symbolDrawer && state.symbolDrawer.activeFilter) || null;
+    const filterPill = (key, label, valueText, extraCls) =>
+      `<button type="button" class="kpi-pill kpi-filter-btn ${extraCls || ""} ${activeFilter === key ? "is-filter-active" : ""}" data-impact-filter="${key}" aria-pressed="${activeFilter === key ? "true" : "false"}" title="Click to show only ${escapeHtml(label)} (click again to show all)">` +
+        `<span class="kpi-label">${label}</span>` +
+        `<span class="kpi-value">${valueText}</span>` +
+      `</button>`;
+
     dom.symbolDrawerKpis.innerHTML =
-      `<div class="kpi-pill ${untouchedCount > 0 ? "kpi-danger" : ""}"><span class="kpi-label">${isVarOrAttr ? "Untouched Reads" : "Untouched Callers"}</span><span class="kpi-value">${untouchedCount}</span></div>` +
-      `<div class="kpi-pill ${inDiffCount > 0 ? "kpi-ok" : ""}"><span class="kpi-label">In This Diff</span><span class="kpi-value">${inDiffCount}</span></div>` +
-      `<div class="kpi-pill"><span class="kpi-label">Tests</span><span class="kpi-value">${testCount}</span></div>` +
-      `<div class="kpi-pill ${upstreamChanged > 0 ? "kpi-warn" : ""}"><span class="kpi-label">${isVarOrAttr ? "Writes" : "Calls / Deps"}</span><span class="kpi-value">${upstreamCount}${upstreamChanged > 0 ? ` (${upstreamChanged} changed)` : ""}</span></div>`;
+      filterPill("untouched", isVarOrAttr ? "Untouched Reads" : "Untouched Callers", String(untouchedCount), untouchedCount > 0 ? "kpi-danger" : "") +
+      filterPill("in_diff", "In This Diff", String(inDiffCount), inDiffCount > 0 ? "kpi-ok" : "") +
+      filterPill("tests", "Tests", String(testCount), "") +
+      filterPill(
+        "upstream",
+        isVarOrAttr ? "Writes" : "Calls / Deps",
+        `${upstreamCount}${upstreamChanged > 0 ? ` (${upstreamChanged} changed)` : ""}`,
+        upstreamChanged > 0 ? "kpi-warn" : ""
+      );
 
     const sections = [];
 
-    // 1. Definitions
+    // 1. Definitions (shown when no category filter is active)
     const defs = report.definitions || [];
-    if (defs.length > 0) {
+    if (!activeFilter && defs.length > 0) {
       sections.push(
         `<div class="impact-section">` +
           `<div class="impact-section-head"><span class="impact-section-title">Definitions (${defs.length})</span></div>` +
@@ -1838,38 +2051,44 @@
     }
 
     // 2. Called By / Read By: Untouched External (highest risk)
-    sections.push(
-      `<div class="impact-section">` +
-        `<div class="impact-section-head">` +
-          `<span class="impact-section-title danger">${usedByPrefix} &middot; Untouched External (${untouchedCount})</span>` +
-          `<span class="caller-enclosing">Affected if this changes</span>` +
-        `</div>` +
-        (untouchedCount > 0
-          ? report.downstream_untouched.map((o) => renderSymbolOccButton(o, "untouched", report.symbol)).join("")
-          : `<div class="inspector-empty">No untouched external references outside this diff.</div>`) +
-      `</div>`
-    );
+    if (!activeFilter || activeFilter === "untouched") {
+      sections.push(
+        `<div class="impact-section">` +
+          `<div class="impact-section-head">` +
+            `<span class="impact-section-title danger">${usedByPrefix} &middot; Untouched External (${untouchedCount})</span>` +
+            `<span class="caller-enclosing">Affected if this changes</span>` +
+          `</div>` +
+          (untouchedCount > 0
+            ? report.downstream_untouched.map((o) => renderSymbolOccButton(o, "untouched", report.symbol)).join("")
+            : `<div class="inspector-empty">No untouched external references outside this diff.</div>`) +
+        `</div>`
+      );
+    }
 
     // 3. Called By / Read By: Updated / Referenced in This Diff
-    if (inDiffCount > 0) {
+    if ((!activeFilter && inDiffCount > 0) || activeFilter === "in_diff") {
       sections.push(
         `<div class="impact-section">` +
           `<div class="impact-section-head">` +
             `<span class="impact-section-title proven">${usedByPrefix} &middot; In This Diff (${inDiffCount})</span>` +
           `</div>` +
-          report.downstream_in_diff.map((o) => renderSymbolOccButton(o, "in_diff", report.symbol, true)).join("") +
+          (inDiffCount > 0
+            ? report.downstream_in_diff.map((o) => renderSymbolOccButton(o, "in_diff", report.symbol, true)).join("")
+            : `<div class="inspector-empty">No references in modified files of this diff.</div>`) +
         `</div>`
       );
     }
 
     // 4. Called By / Read By: Reaching Tests
-    if (testCount > 0) {
+    if ((!activeFilter && testCount > 0) || activeFilter === "tests") {
       sections.push(
         `<div class="impact-section">` +
           `<div class="impact-section-head">` +
             `<span class="impact-section-title tests">${usedByPrefix} &middot; Tests (${testCount})</span>` +
           `</div>` +
-          report.downstream_tests.map((o) => renderSymbolOccButton(o, "test", report.symbol, o.in_diff)).join("") +
+          (testCount > 0
+            ? report.downstream_tests.map((o) => renderSymbolOccButton(o, "test", report.symbol, o.in_diff)).join("")
+            : `<div class="inspector-empty">No test references found for this symbol.</div>`) +
         `</div>`
       );
     }
@@ -1880,23 +2099,25 @@
       : `Calls / Depends On (${upstreamCount})`;
     const upstreamHint = isVarOrAttr ? "Sets this value" : "Affects this if changed";
 
-    sections.push(
-      `<div class="impact-section">` +
-        `<div class="impact-section-head">` +
-          `<span class="impact-section-title upstream">${upstreamLabel}</span>` +
-          `<span class="caller-enclosing">${upstreamHint}</span>` +
-        `</div>` +
-        (upstreamCount > 0
-          ? report.upstream.map(renderUpstreamItemButton).join("")
-          : `<div class="inspector-empty">No direct repo dependencies or write sites found.</div>`) +
-      `</div>`
-    );
+    if (!activeFilter || activeFilter === "upstream") {
+      sections.push(
+        `<div class="impact-section">` +
+          `<div class="impact-section-head">` +
+            `<span class="impact-section-title upstream">${upstreamLabel}</span>` +
+            `<span class="caller-enclosing">${upstreamHint}</span>` +
+          `</div>` +
+          (upstreamCount > 0
+            ? report.upstream.map(renderUpstreamItemButton).join("")
+            : `<div class="inspector-empty">No direct repo dependencies or write sites found.</div>`) +
+        `</div>`
+      );
+    }
 
     dom.symbolDrawerBody.innerHTML = sections.join("");
   }
 
   async function openSymbolImpactDrawer(filePath, line, symbol) {
-    state.symbolDrawer = { filePath, line, symbol, report: null };
+    state.symbolDrawer = { filePath, line, symbol, report: null, activeFilter: null };
     dom.symbolDrawerTitle.textContent = symbol;
     dom.symbolDrawerSubtitle.textContent = `Tracing upstream & downstream impact from ${filePath}:${line}...`;
     dom.symbolDrawerKind.textContent = "analyzing";
@@ -2014,8 +2235,31 @@
   }
 
   function bindEvents() {
-    // Sidebar file selection
+    // Sidebar file selection & ignore/restore actions
     dom.storyList.addEventListener("click", (evt) => {
+      const hideBtn = evt.target.closest("[data-hide-file]");
+      if (hideBtn) {
+        evt.stopPropagation();
+        hideFile(hideBtn.getAttribute("data-hide-file"));
+        return;
+      }
+      const unhideBtn = evt.target.closest("[data-unhide-file]");
+      if (unhideBtn) {
+        evt.stopPropagation();
+        unhideFile(unhideBtn.getAttribute("data-unhide-file"));
+        return;
+      }
+      if (evt.target.closest("[data-restore-all-hidden]")) {
+        evt.stopPropagation();
+        restoreAllHiddenFiles();
+        return;
+      }
+      if (evt.target.closest("[data-toggle-hidden-section]")) {
+        evt.stopPropagation();
+        state.showHiddenSection = !state.showHiddenSection;
+        renderSidebar();
+        return;
+      }
       const item = evt.target.closest(".file-item");
       if (!item) return;
       const path = item.getAttribute("data-file-path");
@@ -2178,8 +2422,33 @@
       }
     });
 
-    // Diff pane delegated actions (comments, thread resolve/delete, hazard jump, symbol impact)
+    // Diff pane delegated actions (ignore/restore, hunk collapse, comments, thread resolve/delete, hazard jump, symbol impact)
     dom.diffContent.addEventListener("click", (evt) => {
+      const hunkToggleBtn = evt.target.closest("[data-toggle-hunk]");
+      if (hunkToggleBtn) {
+        toggleHunkCollapsed(hunkToggleBtn.getAttribute("data-toggle-hunk"));
+        return;
+      }
+      const expandAllHunksBtn = evt.target.closest("[data-expand-file-hunks]");
+      if (expandAllHunksBtn) {
+        expandAllHunksForFile(expandAllHunksBtn.getAttribute("data-expand-file-hunks"));
+        return;
+      }
+      const hideBtn = evt.target.closest("[data-hide-file]");
+      if (hideBtn) {
+        hideFile(hideBtn.getAttribute("data-hide-file"));
+        return;
+      }
+      const unhideBtn = evt.target.closest("[data-unhide-file]");
+      if (unhideBtn) {
+        unhideFile(unhideBtn.getAttribute("data-unhide-file"));
+        return;
+      }
+      if (evt.target.closest("[data-restore-all-hidden]")) {
+        restoreAllHiddenFiles();
+        return;
+      }
+
       const quickBaseBtn = evt.target.closest("[data-quick-base]");
       if (quickBaseBtn) {
         const ref = quickBaseBtn.getAttribute("data-quick-base");
@@ -2270,6 +2539,13 @@
     dom.symbolDrawerClose.addEventListener("click", closeSymbolImpactDrawer);
     dom.symbolDrawerBackdrop.addEventListener("click", (evt) => {
       if (evt.target === dom.symbolDrawerBackdrop) closeSymbolImpactDrawer();
+    });
+    dom.symbolDrawerKpis.addEventListener("click", (evt) => {
+      const filterBtn = evt.target.closest("[data-impact-filter]");
+      if (!filterBtn || !state.symbolDrawer || !state.symbolDrawer.report) return;
+      const key = filterBtn.getAttribute("data-impact-filter");
+      state.symbolDrawer.activeFilter = state.symbolDrawer.activeFilter === key ? null : key;
+      renderSymbolDrawerContent(state.symbolDrawer.report);
     });
     dom.symbolDrawerBody.addEventListener("click", (evt) => {
       const previewBtn = evt.target.closest("[data-symbol-preview-path]");

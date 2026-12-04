@@ -2075,6 +2075,145 @@ kbd {
   background-clip: content-box;
 }
 
+/* Symbol Impact Filter Pills & File Ignore Controls */
+.kpi-filter-btn {
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease, transform 80ms ease;
+}
+
+.kpi-filter-btn:hover {
+  border-color: var(--accent-blue);
+  background: var(--bg-elevated);
+}
+
+.kpi-filter-btn.is-filter-active {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.28);
+  background: rgba(88, 166, 255, 0.14);
+}
+
+.file-hide-btn {
+  opacity: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  width: 18px;
+  height: 18px;
+  line-height: 14px;
+  font-size: 13px;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 100ms ease, color 100ms ease, border-color 100ms ease, background 100ms ease;
+}
+
+.file-item:hover .file-hide-btn,
+.file-item.active .file-hide-btn,
+.file-hide-btn:focus-visible {
+  opacity: 1;
+}
+
+.file-hide-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.hidden-files-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.hidden-files-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 6px;
+}
+
+.hidden-files-toggle,
+.hidden-restore-all-btn,
+.file-restore-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.hidden-files-toggle {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding-left: 2px;
+}
+
+.hidden-files-toggle:hover {
+  color: var(--text-primary);
+}
+
+.hidden-restore-all-btn:hover,
+.file-restore-btn:hover {
+  color: var(--accent-blue);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.file-item-hidden {
+  opacity: 0.65;
+}
+
+.file-item-hidden .file-basename {
+  text-decoration: line-through;
+}
+
+/* Per-Hunk Collapse Controls */
+.hunk-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hunk-collapse-btn {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color 100ms ease, border-color 100ms ease, background 100ms ease;
+}
+
+.hunk-collapse-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.hunk-card.is-collapsed {
+  opacity: 0.72;
+}
+
+.hunk-card.is-collapsed .hunk-header {
+  border-bottom: none;
+}
+
+.hunk-collapsed-note {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 /* Responsive */
 @media (max-width: 1160px) {
   .workbench-grid {
