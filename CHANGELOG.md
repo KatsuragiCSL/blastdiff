@@ -2,6 +2,12 @@
 
 All notable changes to BlastDiff are documented in this file.
 
+## [0.1.1] - 2026-12-04
+
+### Fixed
+
+- Use absolute GitHub URLs for README screenshots and documentation links so images and links render on PyPI.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

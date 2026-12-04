@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "blastdiff"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local-first AI diff review and blast-radius workbench with coverage proof and agent repair loops."
 readme = "README.md"
 license = {file = "LICENSE"}

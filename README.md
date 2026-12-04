@@ -7,7 +7,7 @@ AI coding agents edit twenty files in two minutes.
 
 BlastDiff runs locally, offline, with zero API keys and zero LLM guesswork. It parses your diff and repository with `tree-sitter`, traces signature breaks to untouched callers, intersects added lines with real test coverage, and closes the fix loop with Claude Code, Codex, Cursor, or Antigravity over Markdown or MCP.
 
-![BlastDiff Local Review Workbench](docs/assets/workbench-overview.png)
+![BlastDiff Local Review Workbench](https://raw.githubusercontent.com/KatsuragiCSL/blastdiff/main/docs/assets/workbench-overview.png)
 
 ## Why BlastDiff
 
@@ -20,7 +20,7 @@ BlastDiff runs locally, offline, with zero API keys and zero LLM guesswork. It p
 - **Zero repository pollution.** Sessions, comments, and round snapshots live strictly inside `.git/blastdiff/state.db`. Running `blastdiff` never modifies `git status`.
 - **Agent-agnostic repair loop.** Export a structured Markdown repair prompt in one click, or connect any MCP-capable coding agent via `blastdiff mcp`.
 
-![BlastDiff Symbol Impact Drawer](docs/assets/symbol-impact.png)
+![BlastDiff Symbol Impact Drawer](https://raw.githubusercontent.com/KatsuragiCSL/blastdiff/main/docs/assets/symbol-impact.png)
 
 ## Install
 
@@ -113,11 +113,11 @@ Connect any MCP client to `blastdiff mcp` (stdio JSON-RPC 2.0). Available tools:
 ## Language Support
 
 - **All Git languages:** Story grouping, coverage proof mapping (`coverage.xml` / `lcov.info`), content-anchored review threads, round deltas, base-ref switching, Markdown export, and MCP.
-- **Deep AST blast radius & symbol impact (`tree-sitter`):** Python, TypeScript, JavaScript, Go, and Rust. Adding a new language requires implementing one module against the `LanguageAnalyzer` protocol. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+- **Deep AST blast radius & symbol impact (`tree-sitter`):** Python, TypeScript, JavaScript, Go, and Rust. Adding a new language requires implementing one module against the `LanguageAnalyzer` protocol. See [CONTRIBUTING.md](https://github.com/KatsuragiCSL/blastdiff/blob/main/CONTRIBUTING.md).
 
 ## Project Governance
 
-BlastDiff follows [CONSTITUTION.md](./CONSTITUTION.md), enforced in CI by `scripts/check_constitution.py`:
+BlastDiff follows [CONSTITUTION.md](https://github.com/KatsuragiCSL/blastdiff/blob/main/CONSTITUTION.md), enforced in CI by `scripts/check_constitution.py`:
 
 ```bash
 python scripts/check_constitution.py
@@ -126,4 +126,4 @@ pytest -q
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT. See [LICENSE](https://github.com/KatsuragiCSL/blastdiff/blob/main/LICENSE).
